@@ -75,6 +75,12 @@ packages = ["src/iam"]
 line-length = 100
 target-version = "py312"
 src = ["src"]
+# Alembic writes revisions from migrations/script.py.mako in its own stock shape, which this
+# rule selection and formatter reject: typing.Union/Sequence (UP035, UP007), the `alembic` /
+# `sqlalchemy` import order (I001), the unused imports of an empty revision (F401), and repr()
+# identifiers quoted against `quote-style = "double"`. Revisions are generated rather than
+# hand-written, so the directory sits outside `ruff check` and `ruff format --check`.
+extend-exclude = ["migrations/versions"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC", "RUF"]
