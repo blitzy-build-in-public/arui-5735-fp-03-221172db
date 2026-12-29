@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Unsigned SAML 2.0 AuthnRequest template for the test suite.
+
+  This file is unsigned and carries no cryptographic material of any kind: nothing here
+  is signed, and no key, credential or proof of identity is embedded. A test that needs
+  an authenticated message generates its own keys at run time and acts on an in-memory
+  copy, so nothing signed or tampered is ever committed here.
+
+  Every variable value is written as an upper snake case name wrapped in a dollar sign
+  and braces. That one placeholder style is shared by the three templates in this folder,
+  and a consumer substitutes it with a plain, single pass string replacement and no
+  regular expressions. The substituted values must leave the document well formed and
+  schema valid.
+
+    AUTHN_REQUEST_ID   xs:ID / NCName request identifier: a letter or an underscore, then
+                       letters, digits, dot, hyphen and underscore; unique per request.
+                       Example: _req-0001
+    ISSUE_INSTANT      xs:dateTime in UTC with a Z suffix.
+                       Example: 2025-01-01T00:00:00Z
+    APP_BASE_URL       this portal's base URL. Example: https://iam.example.test
+    TENANT_SLUG        the slug of the tenant whose IdP endpoint receives the request,
+                       matching the portal's slug pattern. Example: acme
+    SP_ENTITY_ID       the relying party's entity id.
+                       Example: https://sp.example.test/saml
+    SP_ACS_URL         the relying party's assertion consumer service URL.
+                       Example: https://sp.example.test/saml/acs
+    NAME_ID_FORMAT     one of the persistent (the portal default), emailAddress or
+                       transient NameID format URIs.
+                       Example: urn:oasis:names:tc:SAML:2.0:nameid-format:persistent
+
+  The request is solicited (service provider initiated) and never unsolicited: the
+  Destination attribute names the tenant's own /saml/idp/{tenant_slug}/sso endpoint and
+  is always present, so the intake rule that rejects a missing or mismatched Destination
+  has a baseline in the committed template. The signed response returns to the ACS URL
+  over the HTTP POST binding named by ProtocolBinding.
+-->
+<samlp:AuthnRequest
+    xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"
+    xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"
+    ID="${AUTHN_REQUEST_ID}"
+    Version="2.0"
+    IssueInstant="${ISSUE_INSTANT}"
+    Destination="${APP_BASE_URL}/saml/idp/${TENANT_SLUG}/sso"
+    AssertionConsumerServiceURL="${SP_ACS_URL}"
+    ProtocolBinding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST">
+  <saml:Issuer Format="urn:oasis:names:tc:SAML:2.0:nameid-format:entity">${SP_ENTITY_ID}</saml:Issuer>
+  <samlp:NameIDPolicy Format="${NAME_ID_FORMAT}" AllowCreate="true"/>
+</samlp:AuthnRequest>

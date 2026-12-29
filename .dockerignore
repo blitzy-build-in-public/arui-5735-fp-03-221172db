@@ -1,0 +1,89 @@
+# Docker build context for the multi-tenant IAM portal.
+#
+# The image installs the application package from pyproject.toml into a
+# python:3.12-slim base, so the build context needs to carry exactly three
+# things: pyproject.toml, README.md and src/. Everything excluded below is
+# something the image never contains: the repository history, the pipeline
+# definition, local toolchains, caches, build output, the test and documentation
+# trees, the operator scripts, the schema migrations and every secret.
+# Keeping the context this small also keeps a build from transferring the
+# repository history or a developer's populated virtualenv.
+#
+# ===========================================================================
+# NEVER ADD A PATTERN THAT IGNORES README.md.
+# pyproject.toml declares `readme = "README.md"`, so hatchling reads that file to
+# build the distribution metadata and `pip install .` fails outright without it.
+# README.md is not copied into the image; it is needed to *build* the image.
+# This is the one pattern a future editor must not add. The same holds for
+# pyproject.toml and src/: the image is built from both.
+# ===========================================================================
+
+# ---------------------------------------------------------------------------
+# Version control and CI — history and pipeline definitions are not shipped.
+# Excluding .git is what stops a build from transferring the whole repository
+# history into the daemon as build context.
+# ---------------------------------------------------------------------------
+.git
+.gitignore
+.github
+
+# ---------------------------------------------------------------------------
+# Environments and caches — no local toolchain or working artifact belongs in
+# the image. A build host with a populated .venv would otherwise transfer the
+# entire virtualenv; `env` covers the other common virtualenv directory name
+# that .gitignore ignores as well.
+# ---------------------------------------------------------------------------
+.venv
+venv
+env
+__pycache__
+*.py[cod]
+*.egg-info
+.ruff_cache
+.mypy_cache
+.pytest_cache
+.coverage
+.coverage.*
+coverage.xml
+htmlcov
+
+# ---------------------------------------------------------------------------
+# Build output — the image builds the package from source, so a stale wheel,
+# egg or build directory left in the context can only shadow what the build
+# itself produces.
+# ---------------------------------------------------------------------------
+build
+dist
+*.whl
+*.egg
+
+# ---------------------------------------------------------------------------
+# Repository tree the image does not contain — the tests, the documentation,
+# the operator scripts, the schema migrations and the developer entry points.
+# Migrations, including migrations/roles.sql that a superuser runs once and the
+# alembic upgrade that iam_owner runs, execute from the repository against the
+# deployed database; the container connects as iam_app, which owns no schema
+# object. No broad `*.sql` pattern is used, so this stays a deliberate choice
+# to leave the migrations directory out rather than a rule that would hide SQL
+# files anywhere else in the tree.
+# README.md is deliberately NOT listed here: see the warning at the top.
+# ---------------------------------------------------------------------------
+tests
+docs
+scripts
+migrations
+alembic.ini
+Makefile
+docker-compose.yml
+Dockerfile
+
+# ---------------------------------------------------------------------------
+# Secrets — the image never receives one. Every secret arrives through the
+# environment at run time; .env.example lists them all with development-only
+# placeholders. `.env.*` also matches `.env.example`, so the template is
+# re-included on the following line: it holds no secret and keeping it visible
+# in the context keeps the configuration contract inspectable.
+# ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example

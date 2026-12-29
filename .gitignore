@@ -1,38 +1,26 @@
-# Virtual environments
+# Virtual environments: the project venv is local state, never committed
 .venv/
 venv/
-env/
 
-# Environment files (never commit secrets)
-.env
-.env.*
-!.env.example
-
-# Python bytecode and caches
+# Python bytecode and packaging output produced locally or by the hatchling build
 __pycache__/
 *.py[cod]
 *.egg-info/
-.python-version
-
-# Build and packaging output
 build/
 dist/
-*.whl
-*.egg
-.pytest_cache/
-.mypy_cache/
+
+# Caches and reports written by the pinned toolchain: ruff, mypy, pytest with pytest-cov
 .ruff_cache/
+.mypy_cache/
+.pytest_cache/
 .coverage
 .coverage.*
-htmlcov/
 coverage.xml
+htmlcov/
 
-# Editor and OS noise
-.idea/
-.vscode/
-*.swp
-.DS_Store
-
-# Local scratch output
-*.log
-tmp/
+# Local environment files: `.env.example` is the tracked template and every other `.env`
+# file holds this deployment's secrets. No real environment file, private key or PEM is
+# ever committed; the negation below must stay after the patterns it overrides.
+.env
+.env.*
+!.env.example

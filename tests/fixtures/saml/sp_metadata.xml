@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Unsigned SAML 2.0 Service Provider metadata template for one relying party that trusts
+  the portal as its Identity Provider.
+
+  This document is unsigned and carries no key material. The consuming test generates the
+  relying party key pair and its self-signed certificate at run time, builds the signing
+  key descriptor from that material, and splices the descriptor in at the KEY DESCRIPTOR
+  SLOT comment below, as the first child of md:SPSSODescriptor. Nothing key related is
+  committed in this file.
+
+  Placeholder style: a dollar sign, then an opening brace, an upper snake case name, then a
+  closing brace. The five placeholders of this file, with meaning and example value:
+    METADATA_ID      xs:ID NCName identifier of the metadata document, example _md-0001
+    SP_ENTITY_ID     globally unique entity id of the relying party, example https://sp.example.test/saml
+    SP_ACS_URL       assertion consumer service URL, example https://sp.example.test/saml/acs
+    SP_SLO_URL       single logout service URL, example https://sp.example.test/saml/slo
+    SP_DISPLAY_NAME  human readable service name, example Example Relying Party
+
+  Contract this document carries for the saml_sp_clients registration row:
+    entityID is saml_sp_clients.entity_id, globally unique.
+    The assertion consumer service Location is the acs_urls entry on the HTTP POST binding.
+    The single logout service Locations are slo_url.
+    The three NameIDFormat values are exactly the three that saml_sp_clients.name_id_format
+    admits, with persistent as the default.
+    Requested attributes stay within the values a user record carries (users.email and
+    users.display_name), because released attributes never exceed the registration attribute_map.
+    AuthnRequestsSigned is false, matching the unsigned AuthnRequest template in this folder.
+    WantAssertionsSigned is true, because the product requires a signed assertion on every response.
+-->
+<md:EntityDescriptor
+    xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata"
+    xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"
+    entityID="${SP_ENTITY_ID}"
+    ID="${METADATA_ID}">
+  <md:SPSSODescriptor
+      protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"
+      AuthnRequestsSigned="false"
+      WantAssertionsSigned="true">
+    <!-- KEY DESCRIPTOR SLOT: the consuming test splices the signing key descriptor it
+         generated at run time in here, as the first child of SPSSODescriptor. No key
+         and no certificate are committed in this file. -->
+    <md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="${SP_SLO_URL}"/>
+    <md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="${SP_SLO_URL}"/>
+    <md:NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:persistent</md:NameIDFormat>
+    <md:NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:emailAddress</md:NameIDFormat>
+    <md:NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:transient</md:NameIDFormat>
+    <md:AssertionConsumerService
+        Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
+        Location="${SP_ACS_URL}"
+        index="0"
+        isDefault="true"/>
+    <md:AttributeConsumingService index="0" isDefault="true">
+      <md:ServiceName xml:lang="en">${SP_DISPLAY_NAME}</md:ServiceName>
+      <md:RequestedAttribute
+          Name="urn:oid:0.9.2342.19200300.100.1.3"
+          NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
+          FriendlyName="mail"
+          isRequired="true"/>
+      <md:RequestedAttribute
+          Name="urn:oid:2.16.840.1.113730.3.1.241"
+          NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
+          FriendlyName="displayName"
+          isRequired="false"/>
+    </md:AttributeConsumingService>
+  </md:SPSSODescriptor>
+</md:EntityDescriptor>

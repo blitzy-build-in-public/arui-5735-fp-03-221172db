@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Unsigned SAML 2.0 Identity Provider metadata template for an upstream identity
+  provider that the portal federates with as a Service Provider. The file carries no
+  key material: the consuming test generates the IdP key pair and a self-signed
+  certificate at run time and splices the resulting signing key descriptor into the
+  slot comment inside md:IDPSSODescriptor below.
+
+  Placeholders are written as a dollar sign, an open brace, an UPPER_SNAKE name and a
+  close brace, and the consuming test substitutes each one with a single plain string
+  replace. Each placeholder, its meaning and an example value:
+
+  METADATA_ID    xs:ID / NCName identifier of this metadata document, example _md-0001
+  IDP_ENTITY_ID  globally unique entity id of the upstream identity provider,
+                 example https://idp.example.test/saml
+  IDP_SSO_URL    single sign-on service URL, example https://idp.example.test/saml/sso
+  IDP_SLO_URL    single logout service URL, example https://idp.example.test/saml/slo
+
+  Contract carried by the document:
+  - entityID becomes saml_idp_providers.entity_id, the globally unique identifier the
+    resolve_saml_tenant resolver maps to a tenant.
+  - The SingleSignOnService locations are the provider's sso_url. HTTP-Redirect is the
+    binding the SP role sends its AuthnRequest on; HTTP-POST is also advertised.
+  - The SingleLogoutService Location and ResponseLocation attributes are slo_url.
+  - The three NameIDFormat values are persistent, emailAddress and transient.
+  - WantAuthnRequestsSigned is false because the AuthnRequest template in this folder
+    is unsigned, while every response assertion must carry a signature the portal
+    verifies with the certificate spliced in at the slot above.
+-->
+<md:EntityDescriptor
+    xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata"
+    xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"
+    entityID="${IDP_ENTITY_ID}"
+    ID="${METADATA_ID}">
+  <md:IDPSSODescriptor
+      protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"
+      WantAuthnRequestsSigned="false">
+    <!-- KEY DESCRIPTOR SLOT: the consuming test splices the signing key descriptor it
+         generated at run time in here, as the first child of IDPSSODescriptor. No key
+         and no certificate are committed in this file. -->
+    <md:SingleLogoutService
+        Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"
+        Location="${IDP_SLO_URL}"
+        ResponseLocation="${IDP_SLO_URL}"/>
+    <md:SingleLogoutService
+        Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
+        Location="${IDP_SLO_URL}"
+        ResponseLocation="${IDP_SLO_URL}"/>
+    <md:NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:persistent</md:NameIDFormat>
+    <md:NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:emailAddress</md:NameIDFormat>
+    <md:NameIDFormat>urn:oasis:names:tc:SAML:2.0:nameid-format:transient</md:NameIDFormat>
+    <md:SingleSignOnService
+        Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"
+        Location="${IDP_SSO_URL}"/>
+    <md:SingleSignOnService
+        Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
+        Location="${IDP_SSO_URL}"/>
+  </md:IDPSSODescriptor>
+</md:EntityDescriptor>
