@@ -1,0 +1,207 @@
+{#-
+  Shared layout for both server-rendered surfaces of the IAM portal: the browser sign-in and
+  account pages served under /t/{tenant_slug}/... and the administrative console served under
+  /admin/...
+
+  Every child template extends this file and overrides the `title`, `content` and (where
+  needed) `scripts` blocks. Links are tenant-relative on the sign-in and account surfaces
+  (/t/{{ tenant_slug }}/account/...) and application-absolute on the console (/admin/...).
+  The layout links to no other route, carries no sign-out control and renders no form of its
+  own: the application exposes no browser sign-out route.
+
+  Context contract. Every variable below except `error` is optional and renders correctly when
+  it is undefined.
+
+    product_name    str. Header brand text; it is the product's own name, never tenant
+                    branding. Defaults to "IAM Portal".
+    tenant_slug     str. Present on the sign-in and account surfaces. When it is defined and
+                    non-empty the header renders the three account links
+                    /t/{{ tenant_slug }}/account/password, .../totp and .../sessions.
+    principal       mapping. Present only when a caller is authenticated to the console. Two
+                    keys are read: `principal.display_name`, rendered escaped in the header,
+                    and `principal.effective_permissions`, an iterable of permission-name
+                    strings (for example a frozenset of names from iam.rbac.permissions)
+                    tested for membership to gate each console link.
+    flash_messages  iterable of str. Short human messages rendered in a role="status" region
+                    above the content.
+    error           mapping with `code` and `message`. `code` is one of the stable identifiers
+                    defined in iam.core.errors; `message` is a human sentence the handler has
+                    already sanitised. The region outputs those two strings and nothing else.
+
+  Child pages render their own forms, their own hidden CSRF field and their own labels; this
+  layout renders no credential, secret, token or link of its own.
+-#}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}IAM Portal{% endblock %}</title>
+  <style>
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0 auto;
+      padding-block: 1rem 2rem;
+      padding-inline: 1.5rem;
+      max-inline-size: 60rem;
+      font-family: system-ui, sans-serif;
+      font-size: 1rem;
+      line-height: 1.5;
+    }
+    header {
+      margin-block-end: 1rem;
+      border-block-end: 1px solid currentColor;
+    }
+    .nav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0.25rem 1rem;
+      margin: 0;
+      padding-block: 0.5rem;
+      list-style: none;
+    }
+    .brand {
+      margin-inline-end: auto;
+      font-weight: 600;
+    }
+    a:focus-visible,
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    textarea:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: 2px;
+    }
+    .flash {
+      margin-block-end: 1rem;
+      margin-inline: 0;
+      padding-block: 0.5rem;
+      padding-inline: 1rem;
+      border: 1px solid currentColor;
+      list-style: none;
+    }
+    .error {
+      margin-block-end: 1rem;
+      margin-inline: 0;
+      padding-block: 0.5rem;
+      padding-inline: 1rem;
+      border: 2px solid currentColor;
+    }
+    .error p {
+      margin-block: 0 0.25rem;
+      margin-inline: 0;
+    }
+    h1 {
+      font-size: 1.5rem;
+    }
+    label {
+      display: block;
+      margin-block-start: 0.75rem;
+    }
+    input,
+    select,
+    textarea {
+      max-inline-size: 100%;
+      padding-block: 0.35rem;
+      padding-inline: 0.5rem;
+      font: inherit;
+    }
+    button {
+      margin-block-start: 0.75rem;
+      padding-block: 0.4rem;
+      padding-inline: 0.9rem;
+      font: inherit;
+      cursor: pointer;
+    }
+    table {
+      inline-size: 100%;
+      border-collapse: collapse;
+    }
+    th,
+    td {
+      padding-block: 0.35rem;
+      padding-inline: 0.5rem;
+      border-block-end: 1px solid currentColor;
+      text-align: start;
+      vertical-align: top;
+    }
+    code {
+      font-family: ui-monospace, monospace;
+    }
+    footer {
+      margin-block-start: 2rem;
+      border-block-start: 1px solid currentColor;
+    }
+  </style>
+</head>
+<body>
+  {% set has_principal = principal is defined and principal %}
+  {% set perms = principal.effective_permissions if has_principal and principal.effective_permissions is defined else [] %}
+  {% set has_tenant = tenant_slug is defined and tenant_slug %}
+  {% set brand = product_name|default("IAM Portal", true) %}
+  {% set brand_href = "/admin" if has_principal else "/login" %}
+  <header>
+    <nav aria-label="Primary">
+      <ul class="nav">
+        <li class="brand"><a href="{{ brand_href }}">{{ brand }}</a></li>
+        {% if has_principal %}
+          {% if 'users:read' in perms %}
+            <li><a href="/admin">Dashboard</a></li>
+          {% endif %}
+          {% if 'users:read' in perms %}
+            <li><a href="/admin/users">Users</a></li>
+          {% endif %}
+          {% if 'roles:read' in perms %}
+            <li><a href="/admin/roles">Roles</a></li>
+          {% endif %}
+          {% if 'sso:read' in perms %}
+            <li><a href="/admin/sso/sp-clients">SSO applications</a></li>
+          {% endif %}
+          {% if 'sso:read' in perms %}
+            <li><a href="/admin/sso/idp-providers">Identity providers</a></li>
+          {% endif %}
+          {% if 'audit:read' in perms %}
+            <li><a href="/admin/audit">Audit log</a></li>
+          {% endif %}
+          {% if 'settings:write' in perms %}
+            <li><a href="/admin/settings">Settings</a></li>
+          {% endif %}
+        {% endif %}
+        {% if has_tenant %}
+          <li><a href="/t/{{ tenant_slug }}/account/password">Password</a></li>
+          <li><a href="/t/{{ tenant_slug }}/account/totp">Two-factor authentication</a></li>
+          <li><a href="/t/{{ tenant_slug }}/account/sessions">Sessions</a></li>
+        {% endif %}
+        {% if has_principal %}
+          <li class="principal"><span>{{ principal.display_name|default("", true) }}</span></li>
+        {% endif %}
+      </ul>
+    </nav>
+  </header>
+  {% if flash_messages is defined and flash_messages %}
+    <ul class="flash" role="status">
+      {% for message in flash_messages %}
+        <li>{{ message }}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {% if error is defined and error %}
+    <div class="error" role="alert">
+      <p>{{ error.message }}</p>
+      <code>{{ error.code }}</code>
+    </div>
+  {% endif %}
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+  <footer>
+    <p>IAM Portal</p>
+  </footer>
+  {% block scripts %}{% endblock %}
+</body>
+</html>
