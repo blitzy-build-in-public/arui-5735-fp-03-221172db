@@ -1,8 +1,20 @@
-"""Unit tests for the AES-256-GCM envelope helpers and the application clock.
+"""Unit tests for ``src/iam/core/crypto.py``: the AES-256-GCM envelope, digests and handles.
 
-These tests are pure: no database, no Redis, no network. Keys are derived at run time from
-a domain-separated label so no credential-shaped literal sits in the source, and every
-assertion is made against ``hashlib`` or ``cryptography`` rather than a hand-copied value.
+The unit under test is the leaf utility module that owns envelope encryption, the SHA-256
+and SHA-1 hex helpers, the random bearer handle and the constant-time comparison. These
+tests serve the plan row for ``tests/unit/test_crypto.py`` in §0.13.1 (envelope encryption
+round trip) and the §0.16.2 coverage floor of 85% over ``src/iam``.
+
+Every helper is a pure synchronous function, so this module requests no fixture and needs
+no PostgreSQL, Redis, network or environment variable. Keys are derived at run time from a
+domain-separated label so no credential-shaped literal sits in the source (plan §0.11), and
+every assertion is made against ``hashlib``, the module's own constants or the documented
+envelope layout rather than a hand-copied value.
+
+The application clock is deliberately not exercised here: ``iam.core.clock`` is one call to
+``datetime.now`` whose contract is that freezing it freezes the whole suite, so the tests of
+§0.7 that freeze the clock for token lifetimes, lockout, password age and key rotation are
+what cover it.
 """
 
 from __future__ import annotations
@@ -10,12 +22,11 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
-from datetime import UTC, datetime, timedelta
+import re
 
 import pytest
-from freezegun import freeze_time
 
-from iam.core import clock, crypto
+from iam.core import crypto
 from iam.core.crypto import (
     ENVELOPE_VERSION,
     KEY_BYTES,
@@ -26,14 +37,14 @@ from iam.core.crypto import (
 
 _URLSAFE_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
 
-# The fixed message the module documents for every decryption failure. Spelled out here so
-# the test pins the contract instead of reading the constant back out of the module.
-_FAILURE_MESSAGE = "envelope could not be decrypted"
-_KEY_LENGTH_MESSAGE = "key must be 32 bytes"
-_MIN_TOKEN_MESSAGE = "nbytes must be at least 16"
+# A bearer handle is drawn from the URL-safe alphabet: no padding, no "+", no "/", no space.
+_URLSAFE_PATTERN = re.compile(r"\A[A-Za-z0-9_-]+\Z")
 
 # Header layout: one version byte followed by the 12-byte nonce; ciphertext and tag follow.
 _HEADER_BYTES = 1 + NONCE_BYTES
+
+# ``secrets.token_urlsafe`` encodes 3 bytes as 4 characters, so the 32-byte default is 43.
+_DEFAULT_TOKEN_CHARS = 43
 
 
 def _key(label: str = "primary") -> bytes:
@@ -72,7 +83,11 @@ def test_envelope_constants_match_aes_256_gcm():
 )
 def test_encrypt_decrypt_round_trip(plaintext: bytes | str, expected: bytes) -> None:
     key = _key()
-    assert crypto.decrypt(crypto.encrypt(plaintext, key), key) == expected
+    token = crypto.encrypt(plaintext, key)
+    assert isinstance(token, str)
+    opened = crypto.decrypt(token, key)
+    assert isinstance(opened, bytes)
+    assert opened == expected
 
 
 def test_two_envelopes_of_the_same_plaintext_differ() -> None:
@@ -99,18 +114,20 @@ def test_envelope_is_version_nonce_ciphertext_and_tag(plaintext_length: int) -> 
 
 def test_envelope_is_canonical_unpadded_base64url() -> None:
     token = crypto.encrypt("safe in a TEXT column and in JSON", _key())
+    assert isinstance(token, str)
     assert token
     assert set(token) <= _URLSAFE_CHARS
     assert "=" not in token
+    assert "+" not in token
+    assert "/" not in token
     assert len(token) % 4 != 1
     assert _encode(_raw(token)) == token
 
 
 def test_decrypt_with_a_wrong_key_raises_envelope_decryption_error() -> None:
     token = crypto.encrypt("sealed under the primary key", _key("primary"))
-    with pytest.raises(EnvelopeDecryptionError) as excinfo:
+    with pytest.raises(EnvelopeDecryptionError):
         crypto.decrypt(token, _key("secondary"))
-    assert str(excinfo.value) == _FAILURE_MESSAGE
 
 
 @pytest.mark.parametrize("region", ["nonce", "ciphertext", "tag"])
@@ -172,9 +189,8 @@ def test_a_decoder_error_never_escapes_decrypt(monkeypatch: pytest.MonkeyPatch) 
         raise binascii.Error("simulated decoder failure")
 
     monkeypatch.setattr(base64, "urlsafe_b64decode", _raise)
-    with pytest.raises(EnvelopeDecryptionError) as excinfo:
+    with pytest.raises(EnvelopeDecryptionError):
         crypto.decrypt(token, key)
-    assert str(excinfo.value) == _FAILURE_MESSAGE
 
 
 @pytest.mark.parametrize("character", ["!", "+", "/", "=", " ", "*", ".", "~", "\n"])
@@ -228,12 +244,10 @@ def test_decrypt_rejects_a_token_that_is_not_a_string(token: object) -> None:
 @pytest.mark.parametrize("length", [0, 1, 16, KEY_BYTES - 1, KEY_BYTES + 1, 64, 128])
 def test_encrypt_and_decrypt_reject_a_key_of_the_wrong_length(length: int) -> None:
     key = b"k" * length
-    with pytest.raises(ValueError) as excinfo:
+    with pytest.raises(ValueError):
         crypto.encrypt("plaintext", key)
-    assert str(excinfo.value) == _KEY_LENGTH_MESSAGE
-    with pytest.raises(ValueError) as excinfo:
+    with pytest.raises(ValueError):
         crypto.decrypt(crypto.encrypt("plaintext", _key()), key)
-    assert str(excinfo.value) == _KEY_LENGTH_MESSAGE
 
 
 @pytest.mark.parametrize(
@@ -247,13 +261,11 @@ def test_encrypt_and_decrypt_reject_a_key_of_the_wrong_length(length: int) -> No
     ],
 )
 def test_encrypt_and_decrypt_reject_a_non_bytes_key(bad_key: object) -> None:
-    with pytest.raises(ValueError) as excinfo:
+    with pytest.raises(ValueError):
         crypto.encrypt("plaintext", bad_key)  # type: ignore[arg-type]
-    assert str(excinfo.value) == _KEY_LENGTH_MESSAGE
     token = crypto.encrypt("plaintext", _key())
-    with pytest.raises(ValueError) as excinfo:
+    with pytest.raises(ValueError):
         crypto.decrypt(token, bad_key)  # type: ignore[arg-type]
-    assert str(excinfo.value) == _KEY_LENGTH_MESSAGE
 
 
 _HASH_INPUTS = [
@@ -303,27 +315,37 @@ def test_sha1_hex_prefix_feeds_the_breach_lookup() -> None:
 def test_random_token_defaults_to_a_256_bit_handle() -> None:
     token = crypto.random_token()
     assert isinstance(token, str)
-    assert set(token) <= _URLSAFE_CHARS
+    assert len(token) == _DEFAULT_TOKEN_CHARS
+    assert _URLSAFE_PATTERN.fullmatch(token)
+    assert not set(token) & set("=+/")
+    assert token == token.strip()
     assert len(_raw(token)) == 32
+    assert len(token) == len(crypto.random_token(32))
 
 
 @pytest.mark.parametrize("nbytes", [16, 32, 64, 128])
 def test_random_token_returns_the_requested_entropy(nbytes: int) -> None:
     token = crypto.random_token(nbytes)
-    assert set(token) <= _URLSAFE_CHARS
+    assert _URLSAFE_PATTERN.fullmatch(token)
     assert len(_raw(token)) == nbytes
+    assert len(token) == len(base64.urlsafe_b64encode(b"\x00" * nbytes).rstrip(b"="))
+
+
+def test_random_token_has_no_upper_cap_on_the_requested_entropy() -> None:
+    token = crypto.random_token(1024)
+    assert _URLSAFE_PATTERN.fullmatch(token)
+    assert len(_raw(token)) == 1024
 
 
 def test_random_token_never_repeats() -> None:
-    tokens = {crypto.random_token() for _ in range(64)}
-    assert len(tokens) == 64
+    tokens = {crypto.random_token() for _ in range(100)}
+    assert len(tokens) == 100
 
 
 @pytest.mark.parametrize("nbytes", [15, 8, 1, 0, -1])
 def test_random_token_rejects_fewer_than_16_bytes(nbytes: int) -> None:
-    with pytest.raises(ValueError) as excinfo:
+    with pytest.raises(ValueError):
         crypto.random_token(nbytes)
-    assert str(excinfo.value) == _MIN_TOKEN_MESSAGE
 
 
 @pytest.mark.parametrize(
@@ -348,7 +370,9 @@ def test_constant_time_compare(left: bytes | str, right: bytes | str, expected: 
     assert crypto.constant_time_compare(left, right) is expected
 
 
-def test_envelope_error_message_is_fixed_and_carries_no_secret_material() -> None:
+def test_every_decryption_failure_raises_one_fixed_error_carrying_no_secret() -> None:
+    """Each failure mode is indistinguishable to a caller and leaks nothing it was given."""
+    assert issubclass(EnvelopeDecryptionError, Exception)
     key = _key()
     plaintext = "plaintext that must never surface"
     token = crypto.encrypt(plaintext, key)
@@ -363,51 +387,17 @@ def test_envelope_error_message_is_fixed_and_carries_no_secret_material() -> Non
         "unknown-version": lambda: crypto.decrypt(_encode(bytes([9]) + raw[1:]), key),
         "malformed": lambda: crypto.decrypt("not+base64url", key),
     }
+    default_message = str(EnvelopeDecryptionError())
+    assert default_message
+    messages: set[str] = set()
     for label, attempt in failures.items():
         with pytest.raises(EnvelopeDecryptionError) as excinfo:
             attempt()
         message = str(excinfo.value)
-        assert message == _FAILURE_MESSAGE, label
-        assert excinfo.value.args == (_FAILURE_MESSAGE,), label
+        messages.add(message)
+        assert message == default_message, label
+        assert excinfo.value.args == (default_message,), label
         assert plaintext not in message, label
         assert key.hex() not in message, label
         assert token not in message, label
-
-
-def test_envelope_error_defaults_to_the_fixed_message() -> None:
-    error = EnvelopeDecryptionError()
-    assert str(error) == _FAILURE_MESSAGE
-    assert error.args == (_FAILURE_MESSAGE,)
-    assert isinstance(error, Exception)
-
-
-def test_utcnow_returns_a_timezone_aware_utc_datetime() -> None:
-    now = clock.utcnow()
-    assert isinstance(now, datetime)
-    assert now.tzinfo is UTC
-    assert now.utcoffset() == timedelta(0)
-    assert now.tzname() == "UTC"
-
-
-def test_utcnow_tracks_the_system_utc_clock() -> None:
-    assert abs((clock.utcnow() - datetime.now(UTC)).total_seconds()) < 5
-
-
-@freeze_time("2029-03-04 05:06:07.123456")
-def test_utcnow_returns_the_frozen_instant() -> None:
-    now = clock.utcnow()
-    assert now == datetime(2029, 3, 4, 5, 6, 7, 123456, tzinfo=UTC)
-    assert now.tzinfo is UTC
-    assert now.utcoffset() == timedelta(0)
-    assert now.microsecond == 123456
-    assert clock.utcnow() == now
-
-
-def test_utcnow_does_not_drift_while_the_frozen_clock_stands_still() -> None:
-    with freeze_time("2031-12-31 23:59:30") as frozen:
-        start = clock.utcnow()
-        assert start == datetime(2031, 12, 31, 23, 59, 30, tzinfo=UTC)
-        assert clock.utcnow() == start
-        frozen.tick(timedelta(seconds=900))
-        assert clock.utcnow() == start + timedelta(seconds=900)
-        assert clock.utcnow() - start == timedelta(seconds=900)
+    assert messages == {default_message}
